@@ -54,6 +54,7 @@ within **2 hours of month-end close** (and refreshed every 30 minutes intra-mont
 │                                                                  │
 │  BRONZE (raw) ──▶ SILVER (cleaned) ──▶ GOLD (aggregated)        │
 │  Delta Live Tables with data quality expectations                │
+│  Local checks in python/data_quality mirror those rules          │
 │                                                                  │
 │  Databricks Jobs scheduler ──▶ Python anomaly detection          │
 └────────────────────────┬─────────────────────────────────────────┘
@@ -65,6 +66,35 @@ within **2 hours of month-end close** (and refreshed every 30 minutes intra-mont
 │  Customer LTV/RFM · Anomaly Monitor                              │
 └──────────────────────────────────────────────────────────────────┘
 ```
+
+### Data flow
+
+1. **Bronze.** Auto Loader lands transaction files. Customer and product snapshots are read in full from CSV.
+2. **Silver.** Hard rules drop a row that cannot be used. A discount outside 0–1 is recorded and the row is kept. Kept rows gain revenue columns and date parts.
+3. **Gold.** The five DirectQuery tables are aggregated from silver. Customer LTV assigns an RFM segment, and `gold.revenue_anomalies` keeps region-days more than 2 standard deviations from the 30-observation rolling mean.
+4. **Anomaly job and alerts.** `anomaly_detector.py` is a second pass (z-score above 2.5, plus Isolation Forest) and writes `gold.revenue_anomalies_ml`. The email task runs after that.
+5. **Local checks.** `python/data_quality/checks.py` applies the same silver rules and the gold calculations to a CSV, with no Spark session. The unit tests read the notebook and the gold SQL and fail if those thresholds drift.
+
+| Check | Rule | On failure |
+|---|---|---|
+| `valid_order_id` | `order_id` is not null | Row dropped |
+| `valid_customer_id` | `customer_id` is not null | Row dropped |
+| `positive_quantity` | `quantity > 0` | Row dropped |
+| `positive_price` | `unit_price > 0` | Row dropped |
+| `discount_range` | `discount_pct` between 0 and 1 | Row kept, expectation recorded |
+
+Revenue on a kept row is `gross = round(quantity * unit_price, 2)`, `net = round(gross * (1 - discount), 2)`, and `leakage = round(gross - net, 2)`.
+
+RFM on `gold.customer_ltv`, evaluated in order:
+
+| Segment | Rule |
+|---|---|
+| Champions | recency ≤ 30 days and frequency ≥ 5 |
+| Loyal | recency ≤ 90 days and frequency ≥ 3 |
+| At Risk | recency ≤ 180 days |
+| Lost | anything else |
+
+The gold anomaly flag and the Python detector do not use the same cutoff. Gold stores a day when `abs(daily - mean) > 2 * std`. The detector flags `abs(z) > 2.5` and Isolation Forest outliers.
 
 See [`docs/architecture.md`](docs/architecture.md) for the full data-flow diagram
 with SLA timings.
@@ -87,8 +117,10 @@ End-to-End-Sales/
 ├── python/
 │   ├── anomaly_detection/
 │   │   └── anomaly_detector.py          # Isolation Forest + Z-score detector
-│   └── alerts/
-│       └── email_alerts.py              # Automated HTML email alerts
+│   ├── alerts/
+│   │   └── email_alerts.py              # Automated HTML email alerts
+│   └── data_quality/
+│       └── checks.py                    # Silver/gold rules, runnable locally
 │
 ├── powerbi/
 │   └── dax_measures.md                  # All DAX measures documented
@@ -96,8 +128,12 @@ End-to-End-Sales/
 ├── docs/
 │   └── architecture.md                  # Architecture diagram + SLA table
 │
-├── data/sample/                         # Sample CSV schemas (no PII)
+├── tests/                               # pytest suite for the rules above
+├── data/sample/
+│   └── sales_transactions.csv           # Small extract with a few bad rows
+├── .github/workflows/tests.yml          # Runs pytest on push and pull request
 ├── requirements.txt
+├── requirements-dev.txt
 └── README.md
 ```
 
@@ -117,6 +153,7 @@ Three DLT tables: `bronze_sales_transactions`, `bronze_customers`, `bronze_produ
 DLT `@expect_or_drop` constraints enforce data quality (null keys, positive quantities,
 valid discount range). Adds derived columns: `gross_revenue`, `net_revenue`,
 `revenue_leakage`, and date-part columns for Power BI slicing.
+The same rules run locally from [`python/data_quality/checks.py`](python/data_quality/checks.py).
 
 ### Gold — Business Aggregates
 [`databricks/gold/03_gold_aggregations.sql`](databricks/gold/03_gold_aggregations.sql)
@@ -204,6 +241,25 @@ export ALERT_RECIPIENTS="leader1@company.com,leader2@company.com"
    `File → Options → Data source settings`
 3. Publish to Power BI Service and configure **scheduled refresh** or leave as **DirectQuery**
 4. Assign Row-level security roles in `Modeling → Manage roles`
+
+### 4. Tests
+
+The suite covers the silver drop and discount rules, gold aggregations (monthly revenue, product performance, rep rank, customer RFM), the SQL anomaly flag, and the Python detector. It does not need a Databricks cluster.
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+To validate a CSV export with the silver rules (the process exits 1 when any row is dropped):
+
+```bash
+python python/data_quality/checks.py data/sample/sales_transactions.csv
+```
+
+The sample file includes blank keys, non-positive quantities, a zero price, and a discount above 1, so that command is expected to report rejects and exit 1.
+
+[`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs `pytest` on every push and pull request.
 
 ---
 
