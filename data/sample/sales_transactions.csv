@@ -1,0 +1,12 @@
+order_id,customer_id,product_id,region,sales_rep_id,order_date,quantity,unit_price,discount_pct,channel,product_category
+1001,C01,P01,East,R01,2024-01-05,2,50.00,0.10,Web,Hardware
+1002,C02,P02,East,R01,2024-01-06,1,120.00,0.00,Web,Software
+1003,C01,P03,West,R02,2024-01-08,4,25.00,0.20,Store,Hardware
+1004,C03,P01,West,R02,2024-02-02,3,50.00,1.00,Store,Hardware
+1005,C04,P04,North,R03,2024-02-14,2,80.00,0.05,Partner,Services
+,C05,P01,East,R01,2024-02-16,1,50.00,0.00,Web,Hardware
+1007,,P02,East,R01,2024-03-01,2,120.00,0.10,Web,Software
+1008,C06,P02,East,R01,2024-03-04,0,120.00,0.10,Web,Software
+1009,C07,P05,South,R04,2024-03-15,-2,40.00,0.15,Web,Hardware
+1010,C08,P03,South,R04,2024-03-18,2,30.00,1.50,Store,Hardware
+1011,C02,P04,North,R03,2024-03-20,1,0,0.00,Partner,Services

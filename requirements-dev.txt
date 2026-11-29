@@ -1,0 +1,5 @@
+# Local checks and the pytest suite. Pipeline packages stay in requirements.txt.
+pandas>=2.1.0
+numpy>=1.26.0
+scikit-learn>=1.4.0
+pytest>=8.0.0
