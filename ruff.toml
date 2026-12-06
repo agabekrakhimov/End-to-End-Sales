@@ -1,0 +1,9 @@
+target-version = "py312"
+line-length = 100
+src = ["python", "tests", "run_pipeline.py"]
+
+[lint]
+select = ["E", "F", "I"]
+
+[lint.isort]
+known-first-party = ["python", "run_pipeline"]

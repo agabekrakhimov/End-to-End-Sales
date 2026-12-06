@@ -5,9 +5,8 @@ Reads from Databricks gold layer; writes flagged rows back to Delta.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -45,17 +44,17 @@ class SalesAnomalyDetector:
         df = self._z_score_flag(df)
         df = self._isolation_forest_flag(df)
         df["is_anomaly"] = df["z_anomaly"] | df["iso_anomaly"]
-        df["detected_at"] = datetime.utcnow()
+        df["detected_at"] = datetime.now(timezone.utc)
         return df
 
     def summary(self, df: pd.DataFrame) -> dict:
         flagged = df[df["is_anomaly"]]
         return {
-            "total_rows":      len(df),
-            "anomaly_count":   len(flagged),
-            "anomaly_rate_pct": round(len(flagged) / max(len(df), 1) * 100, 2),
-            "revenue_at_risk": round(flagged["daily_revenue"].sum(), 2),
-            "regions_affected": flagged["region"].nunique(),
+            "total_rows": int(len(df)),
+            "anomaly_count": int(len(flagged)),
+            "anomaly_rate_pct": float(round(len(flagged) / max(len(df), 1) * 100, 2)),
+            "revenue_at_risk": float(round(flagged["daily_revenue"].sum(), 2)),
+            "regions_affected": int(flagged["region"].nunique()),
         }
 
     # ------------------------------------------------------------------
@@ -84,15 +83,15 @@ class SalesAnomalyDetector:
 
     def _isolation_forest_flag(self, df: pd.DataFrame) -> pd.DataFrame:
         features = ["daily_revenue", "rolling_mean", "rolling_std"]
+        df["iso_anomaly"] = False
         valid = df.dropna(subset=features)
         if len(valid) < 20:
-            df["iso_anomaly"] = False
             return df
 
         X = self._scaler.fit_transform(valid[features])
         preds = self._iso_forest.fit_predict(X)
         df.loc[valid.index, "iso_anomaly"] = preds == -1
-        df["iso_anomaly"] = df["iso_anomaly"].fillna(False)
+        df["iso_anomaly"] = df["iso_anomaly"].astype(bool)
         return df
 
 
@@ -105,7 +104,7 @@ def run_on_databricks():
 
     spark = SparkSession.builder.getOrCreate()
 
-    cutoff = (datetime.utcnow() - timedelta(days=90)).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).strftime("%Y-%m-%d")
     pdf = (
         spark.table("gold.daily_revenue_by_region")
         .filter(f"sale_date >= '{cutoff}'")
