@@ -1,0 +1,5 @@
+product_id,product_name,category
+P001,Field Sensor,hardware
+P002,Route Planner,software
+P003,Depot Scanner,hardware
+P004,Support Plan,services

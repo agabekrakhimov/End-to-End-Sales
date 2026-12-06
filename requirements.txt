@@ -1,7 +1,10 @@
-pandas>=2.1.0
-numpy>=1.26.0
-scikit-learn>=1.4.0
-plotly>=5.20.0
-databricks-sdk>=0.20.0
-pyspark>=3.5.0
-python-dotenv>=1.0.0
+# Direct dependencies, pinned so local installs and the Docker image match.
+# pyspark and databricks-sdk are for the Databricks entry points.
+# The local pipeline uses pandas and scikit-learn.
+pandas==3.1.2
+numpy==2.5.5
+scikit-learn==1.9.1
+plotly==7.2.0
+databricks-sdk==0.172.0
+pyspark==3.5.10
+python-dotenv==1.2.4

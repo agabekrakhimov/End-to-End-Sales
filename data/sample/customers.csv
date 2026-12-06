@@ -1,0 +1,8 @@
+customer_id,customer_name,customer_segment,country
+C001,Jordan Blake,enterprise,us
+C001,Jordan Blake,smb,usa
+C002,Priya Shah,mid-market,ca
+C003,Luis Ortega,smb,uk
+C004,Mina Cho,enterprise,us
+C005,Owen Parker,mid-market,ca
+C006,Elena Vasquez,smb,uk

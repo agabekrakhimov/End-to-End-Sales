@@ -71,33 +71,80 @@ with SLA timings.
 
 ---
 
-## Repository Structure
+## Quick start
+
+Run the pipeline on the synthetic sample data. No Databricks workspace is required.
+
+### Prerequisites
+
+- Python 3.11 or newer with the `venv` module (`python3-venv` on Debian/Ubuntu). The Docker image uses 3.12.
+- GNU Make
+- Docker Engine, for the container path
+
+### Make
+
+```bash
+make setup    # create .venv and install pinned dependencies
+make test     # pytest
+make lint     # ruff
+make run      # sample CSVs -> silver -> gold -> anomalies
+make clean    # remove output/ and caches
+```
+
+`make test` and `make run` create the virtualenv if it is not there yet. `make run` reads `data/sample/` and writes tables, `output/run_summary.json`, and an HTML alert preview to `output/`. It does not send email unless `SEND_ALERTS=1` (see [How to Run](#how-to-run)).
+
+### Docker
+
+```bash
+docker build -t sales-analytics .
+docker run --rm sales-analytics
+docker run --rm -v "$(pwd)/output:/app/output" sales-analytics
+docker run --rm sales-analytics pytest -q
+```
+
+The image is `python:3.12-slim` with the pinned requirements installed. The default command is the same local pipeline. `make docker-build`, `make docker-run`, and `make docker-test` wrap those commands.
+
+---
+
+## Project structure
 
 ```
 End-to-End-Sales/
 │
+├── data/
+│   └── sample/                         # Synthetic CSVs (no PII) for local runs
+│       ├── sales_transactions.csv
+│       ├── customers.csv
+│       └── products.csv
+│
 ├── databricks/
 │   ├── bronze/
-│   │   └── 01_ingest_raw_sales.py       # Auto Loader DLT — Bronze layer
+│   │   └── 01_ingest_raw_sales.py      # Auto Loader DLT — Bronze layer
 │   ├── silver/
-│   │   └── 02_clean_transform.py        # DLT expectations — Silver layer
+│   │   └── 02_clean_transform.py       # DLT expectations — Silver layer
 │   └── gold/
-│       └── 03_gold_aggregations.sql     # Business aggregates — Gold layer
+│       └── 03_gold_aggregations.sql    # Business aggregates — Gold layer
 │
 ├── python/
+│   ├── transforms/
+│   │   └── sales_transform.py          # Pandas silver + gold rules
 │   ├── anomaly_detection/
-│   │   └── anomaly_detector.py          # Isolation Forest + Z-score detector
+│   │   └── anomaly_detector.py         # Isolation Forest + Z-score detector
 │   └── alerts/
-│       └── email_alerts.py              # Automated HTML email alerts
+│       └── email_alerts.py             # Automated HTML email alerts
 │
+├── tests/                              # pytest suite for those rules
 ├── powerbi/
-│   └── dax_measures.md                  # All DAX measures documented
-│
+│   └── dax_measures.md                 # All DAX measures documented
 ├── docs/
-│   └── architecture.md                  # Architecture diagram + SLA table
+│   ├── architecture.md                 # Architecture diagram + SLA table
+│   └── visual-guide.html
 │
-├── data/sample/                         # Sample CSV schemas (no PII)
-├── requirements.txt
+├── run_pipeline.py                     # Local end-to-end entry point
+├── Makefile
+├── Dockerfile
+├── requirements.txt                    # Pinned runtime dependencies
+├── requirements-dev.txt                # pytest and ruff
 └── README.md
 ```
 
@@ -114,9 +161,12 @@ Three DLT tables: `bronze_sales_transactions`, `bronze_customers`, `bronze_produ
 ### Silver — Cleanse & Validate
 [`databricks/silver/02_clean_transform.py`](databricks/silver/02_clean_transform.py)
 
-DLT `@expect_or_drop` constraints enforce data quality (null keys, positive quantities,
-valid discount range). Adds derived columns: `gross_revenue`, `net_revenue`,
-`revenue_leakage`, and date-part columns for Power BI slicing.
+DLT `@expect_or_drop` constraints enforce data quality (null keys, positive quantities).
+The discount-range check is recorded and does not drop the row. Adds derived columns:
+`gross_revenue`, `net_revenue`, `revenue_leakage`, and date-part columns for Power BI slicing.
+
+The same rules run locally, without Spark, in
+[`python/transforms/sales_transform.py`](python/transforms/sales_transform.py).
 
 ### Gold — Business Aggregates
 [`databricks/gold/03_gold_aggregations.sql`](databricks/gold/03_gold_aggregations.sql)
@@ -139,6 +189,7 @@ Two-stage detection per region:
 2. **Isolation Forest** (5% contamination, 200 estimators) for non-linear patterns
 
 Results written to `gold.revenue_anomalies_ml` Delta table.
+`make run` calls this detector on daily revenue built from `data/sample/`.
 
 ### Email Alerts
 [`python/alerts/email_alerts.py`](python/alerts/email_alerts.py)
@@ -183,19 +234,21 @@ git clone https://github.com/agabekrakhimov/end-to-end-sales
    - Task 2: `python/anomaly_detection/anomaly_detector.py`
    - Task 3: `python/alerts/email_alerts.py`
 
-### 2. Python Environment (local dev/testing)
+### 2. Local pipeline
 
-```bash
-pip install -r requirements.txt
-```
+Use the [Quick start](#quick-start) (`make setup`, `make test`, `make run`, or Docker).
 
-Set environment variables before running alerts locally:
+Optional email delivery from a local run:
 
 ```bash
 export ALERT_EMAIL="you@example.com"
 export ALERT_PASSWORD="app-password"
 export ALERT_RECIPIENTS="leader1@company.com,leader2@company.com"
+export SEND_ALERTS=1
+make run
 ```
+
+Without `SEND_ALERTS=1`, the run writes `output/anomaly_alert_preview.html` and does not contact an SMTP server.
 
 ### 3. Power BI
 
